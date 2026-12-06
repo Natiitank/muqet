@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Muqet · ሙቀት · Fail-safe incubator on QNX</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #0b1016;
+    --panel: #121a23;
+    --panel2: #17212c;
+    --line: #233142;
+    --text: #e6edf3;
+    --muted: #8b9bb0;
+    --ok: #3ddc97;
+    --warn: #ffb547;
+    --bad: #ff5d5d;
+    --info: #5cc8ff;
+    --skin: #ff9f5a;
+    --air: #5cc8ff;
+    --heat: #ff6a3d;
+    --am-font: "Nyala", "Ebrima", "Abyssinica SIL", "Noto Sans Ethiopic", "Noto Serif Ethiopic", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; }
+  body { padding: 14px 18px; display: flex; flex-direction: column; gap: 12px; min-height: 100vh; }
+
+  header { display: flex; align-items: center; gap: 16px; }
+  .brand { display: flex; align-items: baseline; gap: 10px; }
+  .brand h1 { margin: 0; font-size: 26px; letter-spacing: .5px; }
+  .brand .am { font-family: var(--am-font); font-size: 26px; color: var(--skin); }
+  .brand small { color: var(--muted); font-size: 14px; }
+  header .spacer { flex: 1; }
+  .pill { padding: 6px 12px; border-radius: 999px; font-size: 13px; border: 1px solid var(--line);
+    background: var(--panel); display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+  .dot.live { background: var(--ok); box-shadow: 0 0 10px var(--ok); }
+  .dot.dead { background: var(--bad); }
+
+  main { display: grid; grid-template-columns: 1.05fr 1.15fr 0.9fr; gap: 12px; flex: 1; min-height: 0; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px; min-height: 0; }
+  .card h2 { margin: 0 0 10px; font-size: 12px; font-weight: 600; text-transform: uppercase;
+    letter-spacing: 1.2px; color: var(--muted); }
+  .col { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+
+  /* incubator drawing */
+  #incubator svg { width: 100%; height: auto; display: block; }
+  .legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 6px; flex-wrap: wrap; }
+  .legend span::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 2px;
+    margin-right: 6px; vertical-align: middle; background: var(--c); }
+
+  /* metrics */
+  .metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .metric { background: var(--panel2); border-radius: 12px; padding: 12px; border: 1px solid var(--line); }
+  .metric .label { font-size: 12px; color: var(--muted); }
+  .metric .value { font-size: 38px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .metric .unit { font-size: 16px; color: var(--muted); font-weight: 500; }
+  .metric .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  #m-skin .value { color: var(--skin); }
+  #m-air .value { color: var(--air); }
+  #m-heat .value { color: var(--heat); }
+  .bar { height: 6px; background: #0d141c; border-radius: 4px; overflow: hidden; margin-top: 8px; }
+  .bar > div { height: 100%; width: 0; background: var(--heat); transition: width .2s; }
+
+  /* status banner */
+  #status { border-radius: 14px; padding: 16px 18px; font-size: 22px; font-weight: 700;
+    display: flex; align-items: center; gap: 12px; border: 1px solid transparent; transition: background .3s; }
+  #status .icon { font-size: 28px; }
+  #status.ok   { background: rgba(61,220,151,.12); border-color: rgba(61,220,151,.45); color: var(--ok); }
+  #status.info { background: rgba(92,200,255,.12); border-color: rgba(92,200,255,.45); color: var(--info); }
+  #status.warn { background: rgba(255,181,71,.14); border-color: rgba(255,181,71,.55); color: var(--warn); }
+  #status.bad  { background: rgba(255,93,93,.16); border-color: rgba(255,93,93,.6); color: var(--bad);
+    animation: pulse 1s ease-in-out infinite; }
+  @keyframes pulse { 50% { background: rgba(255,93,93,.30); } }
+
+  /* nurse message */
+  #nurse .en { font-size: 20px; line-height: 1.35; font-weight: 600; }
+  #nurse .am { font-family: var(--am-font); font-size: 24px; line-height: 1.45; margin-top: 8px; color: #ffd9b8; }
+  #nurse .tag { font-size: 11px; color: var(--muted); letter-spacing: 1px; margin-top: 10px; }
+
+  /* chart */
+  #chartCard { display: flex; flex-direction: column; flex: 1; min-height: 230px; }
+  #chart { width: 100%; flex: 1; min-height: 190px; display: block; }
+
+  /* processes */
+  .proc { display: grid; grid-template-columns: 12px 1fr auto; align-items: center; gap: 10px;
+    padding: 9px 10px; border-radius: 10px; background: var(--panel2); border: 1px solid var(--line); margin-bottom: 8px; }
+  .proc .led { width: 12px; height: 12px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+  .proc .led.warn { background: var(--warn); box-shadow: 0 0 8px var(--warn); }
+  .proc .led.bad { background: var(--bad); box-shadow: 0 0 10px var(--bad); animation: blink .5s infinite; }
+  @keyframes blink { 50% { opacity: .25; } }
+  .proc .name { font-weight: 700; font-size: 14px; }
+  .proc .desc { font-size: 12px; color: var(--muted); }
+  .proc .prio { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; }
+  .proc .state { font-size: 12px; margin-top: 2px; }
+
+  /* battery */
+  #battery .big { font-size: 34px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  #battery .row { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); margin-top: 6px; }
+  #battery .bat { height: 14px; border-radius: 4px; background: #0d141c; border: 1px solid var(--line); overflow: hidden; margin-top: 8px; }
+  #battery .bat > div { height: 100%; background: var(--ok); width: 100%; transition: width .3s, background .3s; }
+  #kangaroo { display: none; margin-top: 10px; padding: 10px; border-radius: 10px;
+    background: rgba(255,181,71,.15); border: 1px solid rgba(255,181,71,.5); color: var(--warn); font-weight: 700; font-size: 14px; }
+  .mains-ok { color: var(--ok); font-weight: 700; font-size: 18px; }
+
+  /* events */
+  #events { list-style: none; margin: 0; padding: 0; font-size: 13px; overflow: auto; flex: 1; min-height: 0; }
+  #events li { padding: 7px 4px; border-bottom: 1px solid var(--line); display: flex; gap: 10px; }
+  #events li .t { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 46px; }
+  #events li.bad .x { color: var(--bad); font-weight: 700; }
+  #events li.warn .x { color: var(--warn); }
+  #events li.ok .x { color: var(--ok); }
+  #events li.fresh { animation: fresh 1.2s ease-out; }
+  @keyframes fresh { from { background: rgba(92,200,255,.25); } to { background: transparent; } }
+
+  .learned { font-size: 13px; color: var(--muted); line-height: 1.5; }
+  .learned b { color: var(--text); font-size: 16px; }
+
+  #waiting { position: fixed; inset: 0; background: rgba(11,16,22,.92); display: flex; align-items: center;
+    justify-content: center; flex-direction: column; gap: 10px; z-index: 10; text-align: center; }
+  #waiting h2 { margin: 0; font-size: 24px; }
+  #waiting p { margin: 0; color: var(--muted); }
+  footer { font-size: 11px; color: var(--muted); text-align: center; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <h1>Muqet</h1><span class="am">ሙቀት</span>
+    <small>fail-safe neonatal incubator · running on QNX OS 8.0</small>
+  </div>
+  <div class="spacer"></div>
+  <div class="pill" id="esp-pill" style="display:none" title="ESP32 board on USB"><span class="dot" id="espdot"></span><span id="esptext">ESP32</span></div>
+  <div class="pill" title="incubator clock">⏱ <span id="simclock">00:00</span></div>
+  <div class="pill"><span class="dot" id="linkdot"></span><span id="linktext">waiting for QNX…</span></div>
+</header>
+
+<main>
+  <!-- LEFT: incubator + chart -->
+  <section class="col">
+    <div class="card" id="incubator">
+      <h2>Incubator</h2>
+      <svg viewBox="0 0 420 270" id="inc-svg" aria-label="incubator drawing">
+        <defs>
+          <radialGradient id="glow" cx="50%" cy="50%" r="60%">
+            <stop offset="0%" stop-color="#ff6a3d" stop-opacity="1"/>
+            <stop offset="100%" stop-color="#ff6a3d" stop-opacity="0"/>
+          </radialGradient>
+          <linearGradient id="dome" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#9fd8ff" stop-opacity=".16"/>
+            <stop offset="100%" stop-color="#9fd8ff" stop-opacity=".05"/>
+          </linearGradient>
+        </defs>
+        <!-- stand -->
+        <rect x="60" y="205" width="300" height="26" rx="8" fill="#1d2a38" stroke="#2c3e52"/>
+        <rect x="190" y="231" width="40" height="22" fill="#1d2a38"/>
+        <rect x="140" y="250" width="140" height="10" rx="4" fill="#1d2a38"/>
+        <!-- heater glow -->
+        <ellipse id="heat-glow" cx="210" cy="200" rx="135" ry="26" fill="url(#glow)" opacity="0"/>
+        <rect x="80" y="196" width="260" height="6" rx="3" fill="#3a2a24" id="heat-bar"/>
+        <!-- mattress -->
+        <rect x="88" y="178" width="244" height="18" rx="7" fill="#2b3b4d"/>
+        <!-- baby -->
+        <g id="baby">
+          <ellipse cx="236" cy="166" rx="58" ry="16" fill="#f2c7a5" id="baby-body"/>
+          <rect x="196" y="152" width="80" height="28" rx="13" fill="#7fb6e6"/>
+          <circle cx="166" cy="160" r="20" fill="#f2c7a5" id="baby-head"/>
+          <path d="M158 160 q3 3 6 0 M168 160 q3 3 6 0" stroke="#6b4a3a" stroke-width="1.6" fill="none"/>
+        </g>
+        <!-- skin probe -->
+        <path id="probe-wire" d="M230 164 C 250 120, 320 120, 345 150" stroke="#c9d3df" stroke-width="2" fill="none"/>
+        <circle id="probe" cx="230" cy="164" r="5.5" fill="#ffd166" stroke="#fff" stroke-width="1.2"/>
+        <!-- dome -->
+        <path d="M70 205 L70 120 Q70 60 140 52 L280 52 Q350 60 350 120 L350 205 Z"
+              fill="url(#dome)" stroke="#9fd8ff" stroke-opacity=".55" stroke-width="2.5"/>
+        <!-- hand port -->
+        <circle id="port" cx="95" cy="140" r="15" fill="#0b1016" stroke="#9fd8ff" stroke-width="2.5"/>
+        <circle id="port-lid" cx="95" cy="140" r="13" fill="#9fd8ff" fill-opacity=".28"/>
+        <g id="cold-air" opacity="0">
+          <path d="M70 132 l-28 -8 M70 140 l-32 0 M70 148 l-28 8" stroke="#5cc8ff" stroke-width="3" stroke-linecap="round">
+            <animate attributeName="stroke-dashoffset" from="0" to="20" dur=".6s" repeatCount="indefinite"/>
+          </path>
+        </g>
+        <!-- power -->
+        <g id="power-mains">
+          <path d="M370 218 h22 v-10" stroke="#3ddc97" stroke-width="3" fill="none"/>
+          <text x="384" y="200" font-size="18" text-anchor="middle" fill="#3ddc97">⚡</text>
+        </g>
+        <g id="power-batt" opacity="0">
+          <rect x="368" y="176" width="34" height="18" rx="3" fill="none" stroke="#ffb547" stroke-width="2"/>
+          <rect x="402" y="181" width="4" height="8" fill="#ffb547"/>
+          <rect id="batt-fill" x="371" y="179" width="28" height="12" fill="#ffb547"/>
+        </g>
+        <!-- temperatures on the drawing -->
+        <text x="210" y="96" text-anchor="middle" font-size="15" fill="#5cc8ff" id="svg-air">air —</text>
+        <text x="210" y="118" text-anchor="middle" font-size="15" fill="#ff9f5a" id="svg-skin">skin —</text>
+        <text x="210" y="75" text-anchor="middle" font-size="12" fill="#ff5d5d" id="svg-cut" opacity="0">HEATER POWER CUT</text>
+      </svg>
+      <div class="legend">
+        <span style="--c: var(--skin)">skin probe</span>
+        <span style="--c: var(--air)">air</span>
+        <span style="--c: var(--heat)">heater</span>
+        <span style="--c: #9fd8ff">hand port</span>
+      </div>
+    </div>
+
+    <div class="card" id="chartCard">
+      <h2>Last 60 seconds · target band 36.0–37.5 °C</h2>
+      <canvas id="chart"></canvas>
+    </div>
+  </section>
+
+  <!-- CENTER: readings, status, nurse message, events -->
+  <section class="col">
+    <div class="metrics">
+      <div class="metric" id="m-skin"><div class="label">Baby skin</div>
+        <div class="value"><span id="v-skin">--.-</span><span class="unit"> °C</span></div>
+        <div class="sub" id="v-skin-sub">target 36.5 °C</div></div>
+      <div class="metric" id="m-air"><div class="label">Air</div>
+        <div class="value"><span id="v-air">--.-</span><span class="unit"> °C</span></div>
+        <div class="sub" id="v-air-sub">limit 37.5 °C</div></div>
+      <div class="metric" id="m-heat"><div class="label">Heater</div>
+        <div class="value"><span id="v-heat">--</span><span class="unit"> %</span></div>
+        <div class="bar"><div id="heatbar"></div></div></div>
+    </div>
+
+    <div id="status" class="info"><span class="icon">⏳</span><span id="status-text">Waiting for data</span></div>
+
+    <div class="card" id="nurse">
+      <h2>Nurse message</h2>
+      <div class="en" id="msg-en">—</div>
+      <div class="am" id="msg-am"></div>
+      <div class="tag">English · አማርኛ · works offline</div>
+    </div>
+
+    <div class="card" style="flex:1; display:flex; flex-direction:column; min-height:180px;">
+      <h2>Event log</h2>
+      <ul id="events"></ul>
+    </div>
+  </section>
+
+  <!-- RIGHT: QNX processes, power, learning -->
+  <section class="col">
+    <div class="card">
+      <h2>QNX processes · isolated memory</h2>
+      <div class="proc"><div class="led" id="led-safety"></div>
+        <div><div class="name">safety</div><div class="desc">independent guardian</div>
+          <div class="state" id="st-safety">heater power allowed</div></div>
+        <div class="prio">prio 25</div></div>
+      <div class="proc"><div class="led" id="led-hw"></div>
+        <div><div class="name">hw</div><div class="desc">sensors, heater, relay</div>
+          <div class="state" id="st-hw">running</div></div>
+        <div class="prio">prio 22</div></div>
+      <div class="proc"><div class="led" id="led-ctrl"></div>
+        <div><div class="name">ctrl</div><div class="desc">temperature controller</div>
+          <div class="state" id="st-ctrl">running</div></div>
+        <div class="prio">prio 20</div></div>
+      <div class="proc"><div class="led" id="led-adv"></div>
+        <div><div class="name">advisor</div><div class="desc">learning + nurse messages</div>
+          <div class="state" id="st-adv">learning…</div></div>
+        <div class="prio">prio 10</div></div>
+    </div>
+
+    <div class="card" id="battery">
+      <h2>Power</h2>
+      <div id="power-ok" class="mains-ok">⚡ Mains power</div>
+      <div id="power-batt-box" style="display:none">
+        <div class="row" style="margin-top:0"><span>On battery · energy-saving</span><span id="bat-pct">100%</span></div>
+        <div class="bat"><div id="bat-bar"></div></div>
+        <div class="row"><span>Heating left</span><span id="heat-left">— min</span></div>
+        <div style="margin-top:10px; font-size:12px; color:var(--muted)">Baby stays warm for about</div>
+        <div class="big" id="to-cold">— min</div>
+        <div id="kangaroo">🤱 Start kangaroo care now: skin-to-skin on the mother's chest</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Self-learned model</h2>
+      <div class="learned" id="learned">Learning how this incubator heats and cools…</div>
+    </div>
+  </section>
+</main>
+
+<footer>Muqet · ሙቀት — control, safety, hardware and advisor run as separate QNX processes; this dashboard only displays data and cannot affect the incubator.</footer>
+
+<div id="waiting">
+  <h2>Waiting for the incubator…</h2>
+  <p>Start the QNX program in VS Code: <b>Run as QNX Application</b></p>
+  <p style="font-size:12px">Listening on UDP port 5005</p>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const ALARM = { NONE:0, WARMING:1, HIGH:2, LOW:3, PROBE:4, CTRL_FAULT:5, CTRL_OK:6, OVERTEMP:7, SENSOR:8 };
+const STATUS = {
+  0: ["ok",   "✅", "Normal — baby is warm"],
+  1: ["info", "⏳", "Warming up"],
+  2: ["warn", "🌡️", "High temperature"],
+  3: ["warn", "🥶", "Low temperature"],
+  4: ["warn", "🩹", "Skin probe detached — safe air mode"],
+  5: ["bad",  "⛔", "Controller crashed — heater cut, restarting"],
+  6: ["ok",   "🔁", "Controller restarted & verified"],
+  7: ["bad",  "🔥", "OVERHEATING — heater cut off, call nurse"],
+  8: ["bad",  "🔌", "Sensor data lost — heater cut off"],
+};
+
+// ---------- chart ----------
+const hist = [];           // {t, skin, air, heater}
+const canvas = $("chart");
+const ctx = canvas.getContext("2d");
+function resizeCanvas() {
+  const r = canvas.getBoundingClientRect();
+  canvas.width = r.width * devicePixelRatio;
+  canvas.height = r.height * devicePixelRatio;
+}
+window.addEventListener("resize", resizeCanvas);
+window.addEventListener("load", resizeCanvas);
+resizeCanvas();
+
+function drawChart() {
+  const W = canvas.width, H = canvas.height, d = devicePixelRatio;
+  ctx.clearRect(0, 0, W, H);
+  const padL = 38 * d, padR = 10 * d, padT = 8 * d, padB = 20 * d;
+  const tMax = hist.length ? hist[hist.length - 1].t : 60;
+  const tMin = tMax - 60;
+  const yMin = 33, yMax = 39;
+  const X = (t) => padL + (t - tMin) / 60 * (W - padL - padR);
+  const Y = (v) => padT + (1 - (v - yMin) / (yMax - yMin)) * (H - padT - padB);
+
+  // target band
+  ctx.fillStyle = "rgba(61,220,151,.08)";
+  ctx.fillRect(padL, Y(37.5), W - padL - padR, Y(36.0) - Y(37.5));
+  // grid
+  ctx.strokeStyle = "#233142"; ctx.lineWidth = 1 * d;
+  ctx.fillStyle = "#8b9bb0"; ctx.font = `${11 * d}px Segoe UI, sans-serif`;
+  for (let v = 33; v <= 39; v++) {
+    ctx.beginPath(); ctx.moveTo(padL, Y(v)); ctx.lineTo(W - padR, Y(v)); ctx.stroke();
+    ctx.fillText(v + "°", 6 * d, Y(v) + 4 * d);
+  }
+  // heater area (0..100% mapped to bottom third)
+  ctx.beginPath();
+  hist.forEach((p, i) => {
+    const y = H - padB - p.heater * (H - padT - padB) * 0.33;
+    i ? ctx.lineTo(X(p.t), y) : ctx.moveTo(X(p.t), y);
+  });
+  if (hist.length) {
+    ctx.lineTo(X(hist[hist.length - 1].t), H - padB);
+    ctx.lineTo(X(hist[0].t), H - padB);
+    ctx.closePath();
+    ctx.fillStyle = "rgba(255,106,61,.22)"; ctx.fill();
+  }
+  const line = (key, color) => {
+    ctx.beginPath(); ctx.strokeStyle = color; ctx.lineWidth = 2.4 * d;
+    hist.forEach((p, i) => {
+      const v = Math.max(yMin, Math.min(yMax, p[key]));
+      i ? ctx.lineTo(X(p.t), Y(v)) : ctx.moveTo(X(p.t), Y(v));
+    });
+    ctx.stroke();
+  };
+  line("air", "#5cc8ff");
+  line("skin", "#ff9f5a");
+  ctx.fillStyle = "#8b9bb0";
+  ctx.fillText("seconds", W - padR - 50 * d, H - 5 * d);
+}
+
+// ---------- events ----------
+let lastEventId = 0;
+function addEvent(t, text) {
+  const li = document.createElement("li");
+  const lower = text.toLowerCase();
+  li.className = "fresh " + (/crash|cut|overheat|power cut/.test(lower) ? "bad"
+                : /warning|detached|early|kangaroo|opened/.test(lower) ? "warn"
+                : /verified|restored|re-attached|complete|closed|learned/.test(lower) ? "ok" : "");
+  li.innerHTML = `<span class="t">${t.toFixed(1)}s</span><span class="x"></span>`;
+  li.querySelector(".x").textContent = text;
+  $("events").prepend(li);
+  while ($("events").children.length > 40) $("events").lastChild.remove();
+}
+
+// ---------- update ----------
+function fmtClock(s) {
+  const m = Math.floor(s / 60), r = Math.floor(s % 60);
+  return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
+}
+function setLed(id, cls) { const el = $(id); el.className = "led" + (cls ? " " + cls : ""); }
+
+let lastT = -1;
+function update(d) {
+  // a new run started (time went backwards): clear history
+  if (d.t < lastT - 1) { hist.length = 0; lastEventId = 0; $("events").innerHTML = ""; }
+  lastT = d.t;
+
+  window._real = !!d.real;
+  $("simclock").textContent = d.real
+    ? fmtClock(d.sim) + " real" + (d.offset ? ` · demo offset ${d.offset > 0 ? "+" : ""}${d.offset.toFixed(1)}°C` : "")
+    : fmtClock(d.sim) + " sim";
+  $("v-skin").textContent = d.skin.toFixed(2);
+  $("v-air").textContent = d.air.toFixed(2);
+  $("v-heat").textContent = Math.round(d.heater * 100);
+  $("heatbar").style.width = (d.heater * 100) + "%";
+  $("v-skin-sub").textContent = d.air_mode ? "probe NOT trusted" : "target 36.5 °C";
+  $("v-skin-sub").style.color = d.air_mode ? "var(--warn)" : "";
+
+  const [cls, icon, text] = STATUS[d.alarm] || ["info", "ℹ️", d.alarm_text];
+  $("status").className = cls;
+  $("status").querySelector(".icon").textContent = icon;
+  $("status-text").textContent = d.early && d.alarm === ALARM.NONE ? "Early warning — temperature falling" : text;
+  if (d.early && d.alarm === ALARM.NONE) $("status").className = "warn";
+  if (!d.mains && d.alarm === ALARM.NONE) {
+    const kang = d.to_cold >= 0 && d.to_cold < 10;
+    $("status").className = kang ? "warn" : "info";
+    $("status").querySelector(".icon").textContent = kang ? "🤱" : "🔋";
+    $("status-text").textContent = kang ? "On battery — start kangaroo care" : "Power cut — on battery, baby warm";
+  }
+
+  if (d.msg_en) { $("msg-en").textContent = d.msg_en; $("msg-am").textContent = d.msg_am; }
+
+  // drawing
+  const heat = d.heater;
+  $("heat-glow").setAttribute("opacity", (0.15 + heat * 0.85) * (heat > 0.01 ? 1 : 0));
+  $("heat-bar").setAttribute("fill", heat > 0.01 ? `rgb(${120 + heat * 135},${60 + heat * 40},40)` : "#3a2a24");
+  $("svg-air").textContent = `air ${d.air.toFixed(1)} °C`;
+  $("svg-skin").textContent = `skin ${d.skin.toFixed(1)} °C`;
+  $("svg-cut").setAttribute("opacity", d.power ? 0 : 1);
+  const babyT = d.air_mode ? d.air + 0.2 : d.skin;   // don't trust a detached probe
+  const tint = babyT < 35.5 ? "#cfe3ff" : babyT > 37.5 ? "#ffb3a0" : "#f2c7a5";
+  $("baby-body").setAttribute("fill", tint); $("baby-head").setAttribute("fill", tint);
+  // probe on/off the baby (safety decides it's detached -> show it hanging off)
+  const off = d.air_mode === 1;
+  $("probe").setAttribute("cx", off ? 300 : 230);
+  $("probe").setAttribute("cy", off ? 190 : 164);
+  $("probe").setAttribute("fill", off ? "#ff5d5d" : "#ffd166");
+  $("probe-wire").setAttribute("d", off ? "M300 190 C 310 150, 330 140, 345 150" : "M230 164 C 250 120, 320 120, 345 150");
+  $("port-lid").setAttribute("opacity", d.port ? 0 : 1);
+  $("cold-air").setAttribute("opacity", d.port ? 1 : 0);
+  $("power-mains").setAttribute("opacity", d.mains ? 1 : 0);
+  $("power-batt").setAttribute("opacity", d.mains ? 0 : 1);
+  $("batt-fill").setAttribute("width", Math.max(0, 28 * d.battery / 100));
+
+  // processes
+  const ctrlFault = d.alarm === ALARM.CTRL_FAULT;
+  setLed("led-ctrl", ctrlFault ? "bad" : d.alarm === ALARM.CTRL_OK ? "warn" : "");
+  $("st-ctrl").textContent = ctrlFault ? "CRASHED → supervisor restarting"
+                          : d.alarm === ALARM.CTRL_OK ? "restarted · verified by safety" : "running";
+  $("st-ctrl").style.color = ctrlFault ? "var(--bad)" : "";
+  setLed("led-safety", d.power ? "" : "bad");
+  $("st-safety").textContent = d.power ? (d.air_mode ? "power on · forcing air mode" : "heater power allowed")
+                                       : "HEATER POWER CUT";
+  $("st-safety").style.color = d.power ? "" : "var(--bad)";
+  const sensorLost = d.real && !d.sensors_ok;
+  $("st-hw").textContent = (d.real ? "ESP32 · " : "") + (sensorLost ? "SENSORS LOST · " : "") +
+    (d.mains ? "mains" : "battery") + (d.port ? " · port open" : "") + (d.stuck ? " · RELAY STUCK" : "");
+  setLed("led-hw", d.stuck || sensorLost ? "bad" : (d.mains ? "" : "warn"));
+  $("st-adv").textContent = d.tau_min > 0 ? "model learned" : "learning…";
+
+  // power
+  $("power-ok").style.display = d.mains ? "block" : "none";
+  $("power-batt-box").style.display = d.mains ? "none" : "block";
+  if (!d.mains) {
+    $("bat-pct").textContent = Math.round(d.battery) + "%";
+    $("bat-bar").style.width = d.battery + "%";
+    $("bat-bar").style.background = d.battery > 50 ? "var(--ok)" : d.battery > 20 ? "var(--warn)" : "var(--bad)";
+    $("heat-left").textContent = d.heat_left >= 0 ? d.heat_left.toFixed(1) + " min" : "—";
+    $("to-cold").textContent = d.to_cold >= 0 ? `${d.to_cold.toFixed(1)} min` : "3+ hours";
+    $("to-cold").style.color = d.to_cold >= 0 && d.to_cold < 10 ? "var(--bad)" : "var(--text)";
+    $("kangaroo").style.display = d.to_cold >= 0 && d.to_cold < 10 ? "block" : "none";
+  }
+
+  // learned model
+  if (d.tau_min > 0) {
+    $("learned").innerHTML = `Learned live from sensor data (recursive least squares):<br>
+      heater off → loses 63% of its warmth in <b>${d.tau_min.toFixed(0)}&nbsp;min</b>.<br>
+      Used for early warnings and the battery countdown.`;
+  }
+
+  // events
+  (d.events || []).forEach(([id, text]) => {
+    if (id > lastEventId) { addEvent(d.t, text); lastEventId = id; }
+  });
+
+  hist.push({ t: d.t, skin: d.skin, air: d.air, heater: d.heater });
+  while (hist.length && hist[0].t < d.t - 60) hist.shift();
+  drawChart();
+}
+
+function setEsp(e) {
+  // in the simulation demo, don't show a red "no ESP32" pill
+  if (!e || e.state === "off" || e.state === "no-pyserial" || (e.state === "searching" && !window._real)) {
+    $("esp-pill").style.display = "none"; return;
+  }
+  $("esp-pill").style.display = "";
+  const ok = e.state === "connected" && e.fresh;
+  $("espdot").className = "dot " + (ok ? "live" : "dead");
+  $("esptext").textContent = ok ? `ESP32 on ${e.port}` : e.state === "busy" ? `ESP32 port busy (${e.port})` : "ESP32: plug in USB";
+}
+
+function setLink(on) {
+  $("linkdot").className = "dot " + (on ? "live" : "dead");
+  $("linktext").textContent = on ? "live from QNX" : "no data from QNX";
+  $("waiting").style.display = on ? "none" : "flex";
+}
+
+const es = new EventSource("/events");
+es.onmessage = (e) => {
+  const d = JSON.parse(e.data);
+  setLink(d._connected);
+  setEsp(d._esp);
+  if (!d._status_only) update(d);
+};
+es.onerror = () => setLink(false);
+</script>
+</body>
+</html>
