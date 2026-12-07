@@ -81,7 +81,8 @@ worker with a bug can only ask, and the guardian answers "0 %" whenever it doesn
 Duration: 5:00
 
 1. In VS Code, open the **QNX** panel and choose **Create new QNX Project**. Pick a **C++**,
-   **executable**, **Makefile** project and name it `guardian`.
+   **executable**, **Makefile** project and name it `guardian`. The QNX Toolkit uploads the
+   program to `/tmp/<project name>` on the target, so it will run as `/tmp/guardian`.
 2. Replace the generated source file with `guardian.cpp` from this codelab (full listing in the
    last step, or download it from the
    [Muqet repository](https://github.com/Natiitank/muqet/tree/main/codelab)).
@@ -282,23 +283,29 @@ crashes again right away never gets the heater back.
 Duration: 4:00
 
 Build and run with **Run as QNX Application**. With no argument, the worker crashes 5 seconds after
-it starts. You should see output like this (pids and exact timings will differ):
+it starts. This is real output from a QNX 8.0 VirtualBox target (your pids and timings will differ slightly).
+The guardian and the worker each count time from their own start, so their clocks are a few hundred
+milliseconds apart:
 
 ```console
-[SUPER]  guardian pid 2273298, worker pid 2273299
 [GUARD]  running at priority 25, heater relay OFF
-[WORKER] pid 2273299 started (fault: crash)
+[SUPER]  guardian pid 712725, worker pid 712727
+[WORKER] pid 712727 started (fault: crash)
 [WORKER]  0.1s heater asked 60%, got 0%
-[GUARD]    1.3s worker pid 2273299 verified (10 beats): heater ALLOWED
+[GUARD]    1.3s worker pid 712727 verified (10 beats): heater ALLOWED
+[WORKER]  1.1s heater asked 60%, got 60%
+[WORKER]  2.1s heater asked 60%, got 60%
+[WORKER]  3.1s heater asked 60%, got 60%
+[WORKER]  4.1s heater asked 60%, got 60%
+[WORKER] simulated bug: crashing now
+[GUARD]    5.6s kernel: worker is GONE -> heater relay OFF (was 60%)
+[SUPER]  worker exited -> starting a fresh one
+[WORKER] pid 716823 started (fault: none)
+[WORKER]  0.1s heater asked 60%, got 0%
+[GUARD]    6.7s worker pid 716823 verified (10 beats): heater ALLOWED
 [WORKER]  1.1s heater asked 60%, got 60%
 ...
-[WORKER] simulated bug: crashing now
-[GUARD]    5.4s kernel: worker is GONE -> heater relay OFF (was 60%)
-[SUPER]  worker exited -> starting a fresh one
-[WORKER] pid 2273305 started (fault: none)
-[WORKER]  0.1s heater asked 60%, got 0%
-[GUARD]    6.5s worker pid 2273305 verified (10 beats): heater ALLOWED
-[WORKER]  1.1s heater asked 60%, got 60%
+[SUPER]  demo finished
 ```
 
 Read it as a story:
@@ -311,7 +318,8 @@ Read it as a story:
 Duration: 3:00
 
 Now make the worker hang instead. Run the program with the argument `hang`, either from a target
-shell (`/tmp/guardian hang`) or by adding the argument to your launch configuration:
+shell (`/tmp/guardian hang`) or by adding the argument to your launch configuration. You should see
+something like:
 
 ```console
 [WORKER] simulated bug: stuck in a loop
